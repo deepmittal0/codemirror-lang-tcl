@@ -1,0 +1,125 @@
+name: Release @sourcebot/codemirror-lang-tcl
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump_type:
+        description: Version bump
+        type: choice
+        required: true
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Build and test the npm package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      artifact: package-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+
+      - name: Bump package version
+        id: bump
+        env:
+          BUMP_TYPE: ${{ inputs.bump_type }}
+        run: |
+          npm version "$BUMP_TYPE" --no-git-tag-version --ignore-scripts
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build and pack once
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          # npm pack runs prepare, which generates the parser and builds dist.
+          npm ci --ignore-scripts
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/sourcebot-codemirror-lang-tcl-$VERSION.tgz" "$RUNNER_TEMP/package.tgz"
+
+      - name: Test the tarball in a clean consumer project
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          cd "$(mktemp -d)"
+          echo '{"private":true}' > package.json
+          npm install --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP/package.tgz"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync } from 'node:fs'
+          import { tcl, tclLanguage } from '@sourcebot/codemirror-lang-tcl'
+
+          const root = 'node_modules/@sourcebot/codemirror-lang-tcl'
+          const manifest = JSON.parse(readFileSync(root + '/package.json', 'utf8'))
+          assert.equal(manifest.version, process.env.VERSION)
+          assert.match(readFileSync(root + '/' + manifest.types, 'utf8'), /function tcl\(/)
+          assert.equal(tcl().language, tclLanguage)
+          const tree = tclLanguage.parser.parse('puts "Hello, $name!"')
+          assert.equal(tree.topNode.name, 'Script')
+          assert.ok(tree.topNode.getChild('QuotedString')?.getChild('Variable'))
+          tree.iterate({ enter(node) { assert.ok(!node.type.isError, 'Unexpected Tcl parse error') } })
+          JS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package.tgz
+          if-no-files-found: error
+
+  publish:
+    name: Publish verified tarball and tag release
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.verify.outputs.artifact }}
+          path: ${{ runner.temp }}
+
+      - name: Check main and prepare the release commit
+        run: |
+          git fetch origin main --tags
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            echo "::error::main changed during verification. Start a new release from main."
+            exit 1
+          fi
+          npm version "$VERSION" --no-git-tag-version --ignore-scripts
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git commit -m "Release @sourcebot/codemirror-lang-tcl v$VERSION"
+          # An existing tag fails this step before anything is published.
+          git tag -a "v$VERSION" -m "v$VERSION"
+
+      - name: Publish to npm using trusted publishing
+        run: npm publish "$RUNNER_TEMP/package.tgz" --access public --ignore-scripts
+
+      - name: Push release commit and tag together
+        run: git push --atomic origin HEAD:refs/heads/main "refs/tags/v$VERSION"
