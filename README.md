@@ -5,7 +5,7 @@
 ```typescript
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { tcl } from 'codemirror-lang-tcl';
+import { tcl } from '@sourcebot/codemirror-lang-tcl';
 import { basicSetup } from 'codemirror';
 
 new EditorView({
@@ -19,9 +19,3 @@ greet "World"`,
   parent: document.querySelector('#editor'),
 });
 ```
-
-
-
-
-
-
