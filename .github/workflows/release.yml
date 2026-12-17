@@ -86,14 +86,27 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       id-token: write
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
+      # main is protected by a ruleset that requires pull requests. The release
+      # bot is allowed to bypass it, so the release commit and tag are pushed
+      # with its token rather than GITHUB_TOKEN.
+      - name: Generate release bot token
+        id: release_bot
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: sourcebot-dev
+          repositories: codemirror-lang-tcl
+          permission-contents: write
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          token: ${{ steps.release_bot.outputs.token }}
       - uses: actions/setup-node@v7
         with:
           node-version: '24.x'
@@ -111,8 +124,8 @@ jobs:
             exit 1
           fi
           npm version "$VERSION" --no-git-tag-version --ignore-scripts
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "sourcebot-release-bot[bot]"
+          git config user.email "251899400+sourcebot-release-bot[bot]@users.noreply.github.com"
           git add package.json package-lock.json
           git commit -m "Release @sourcebot/codemirror-lang-tcl v$VERSION"
           # An existing tag fails this step before anything is published.
