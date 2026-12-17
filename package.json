@@ -1,6 +1,6 @@
 {
   "name": "@sourcebot/codemirror-lang-tcl",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "description": "CodeMirror 6 language extension for Tcl",
   "type": "module",
   "main": "dist/index.js",
