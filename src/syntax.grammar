@@ -1,5 +1,9 @@
 @top Script { item* }
 
+@skip { space }
+
+@precedence { setValue @right }
+
 item {
   ProcDefinition |
   SetExpression |
@@ -16,7 +20,8 @@ item {
   QuotedString |
   Variable |
   CommandSub |
-  LineComment
+  LineComment |
+  separator
 }
 
 ProcInvocation {
@@ -30,7 +35,7 @@ KeywordCommand {
 }
 
 SetExpression {
-  SetKeyword VarName SetValue
+  SetKeyword VarName (!setValue SetValue)?
 }
 
 SetKeyword { setKeyword }
@@ -65,6 +70,8 @@ VarName { word }
 SetValue {
   Variable |
   CommandSub |
+  QuotedString |
+  Number |
   word
 }
 
@@ -216,16 +223,17 @@ Block {
 }
 
 
-QuotedString { 
-  "\"" quotedItem* "\""
-}
+@skip {} {
+  QuotedString {
+    "\"" quotedItem* "\""
+  }
 
-quotedItem {
-  quotedText |
-  Variable |
-  CommandSub
+  quotedItem {
+    quotedText |
+    Variable |
+    CommandSub
+  }
 }
-
 
 Variable { 
   "$" VariableName |
@@ -239,10 +247,12 @@ CommandSub {
 }
 
 @tokens {
+  space { $[ \t]+ }
+  separator { $[\n\r;]+ }
   
   LineComment { "#" ![\n\r]* }
   
-  quotedText { ![\"\n\r$\[]+ }
+  quotedText { ![\"$\[]+ }
   
   
   procKeyword { "proc" (" " | "\t") }
